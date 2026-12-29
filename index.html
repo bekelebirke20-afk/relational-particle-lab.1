@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Relational Particle Lab</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,sans-serif;background:#101521;color:#eaf0ff}
+body{margin:0;padding:18px;max-width:1100px;margin:auto}h1{margin-bottom:4px}
+.sub{color:#aab7d2;margin-top:0}.layout{display:grid;grid-template-columns:1.4fr 1fr;gap:16px}
+.panel{background:#1a2435;border:1px solid #33415c;border-radius:14px;padding:15px}
+canvas{width:100%;height:390px;background:#0b111c;border-radius:10px;display:block}
+.controls{display:grid;grid-template-columns:1fr 1fr;gap:10px}label{font-size:14px;color:#c8d3e8}
+input{width:100%;accent-color:#7bc7ff}button{background:#2676b9;color:white;border:0;border-radius:9px;padding:10px 14px;font-weight:650;margin:5px 5px 5px 0}
+button.secondary{background:#394963}#log{height:150px;overflow:auto;background:#0c1320;padding:10px;border-radius:9px;font-size:13px}
+.chat{display:flex;gap:6px;margin-top:8px}input[type=text]{box-sizing:border-box;background:#0c1320;border:1px solid #40516e;color:white;border-radius:8px;padding:10px}
+.chat input{flex:1;min-width:0}.note{font-size:12px;color:#aab7d2;line-height:1.5}
+@media(max-width:760px){.layout{grid-template-columns:1fr}canvas{height:320px}}
+</style></head>
+<body>
+<h1>Relational Particle Lab</h1>
+<p class="sub">An experimental graph model: particles, relationships, and emergent clusters.</p>
+<div class="layout">
+<section class="panel">
+<canvas id="view" width="850" height="520"></canvas>
+<div><button id="step">Run 20 steps</button><button id="reset" class="secondary">Reset</button><button id="export" class="secondary">Export JSON</button></div>
+<div class="controls">
+<label>Particle count: <b id="nval">36</b><input id="n" type="range" min="8" max="90" value="36"></label>
+<label>Bond threshold: <b id="tval">0.62</b><input id="threshold" type="range" min="0.25" max="0.95" step=".01" value=".62"></label>
+<label>Interaction noise: <b id="noiseval">0.08</b><input id="noise" type="range" min="0" max=".3" step=".01" value=".08"></label>
+<label>Bond persistence: <b id="persistval">0.78</b><input id="persist" type="range" min="0" max="1" step=".01" value=".78"></label>
+</div>
+<p id="stats">Particles: 36 · Bonds: 0 · Clusters: 36</p>
+<p class="note">This is a classical toy model, not a physical simulation of quantum particles. The graph layout is visual only; cluster count is not dimensionality.</p>
+</section>
+<section class="panel">
+<h2>Research conversation</h2>
+<p class="note">Connect an AI endpoint in the server configuration to enable model replies. Without it, the local research helper can still explain the current snapshot.</p>
+<div id="log" aria-live="polite"></div>
+<div class="chat"><input id="question" type="text" placeholder="Ask about this experiment..."><button id="ask">Ask</button></div>
+<h3>Experiment snapshot</h3><pre id="snapshot" class="note"></pre>
+</section></div>
+<script>
+const canvas=document.getElementById('view'),ctx=canvas.getContext('2d');
+let particles=[],bonds=new Set(),stepNo=0;
+const $=id=>document.getElementById(id);
+function rand(a,b){return a+Math.random()*(b-a)}
+function init(){
+ const count=+$('n').value; particles=Array.from({length:count},(_,i)=>({id:i,x:rand(35,815),y:rand(35,485),phase:rand(0,Math.PI*2),state:rand(0,1)}));
+ bonds=new Set();stepNo=0;update();
+}
+function key(i,j){return i<j?i+','+j:j+','+i}
+function evolve(){
+ const threshold=+$('threshold').value,noise=+$('noise').value,persist=+$('persist').value;
+ const next=new Set();
+ for(let i=0;i<particles.length;i++)for(let j=i+1;j<particles.length;j++){
+  const a=particles[i],b=particles[j],old=bonds.has(key(i,j));
+  const opposite=(1+Math.cos(a.phase-b.phase))/2; // phase-alignment channel
+  const resonance=(1+Math.cos(2*(a.phase-b.phase)))/2;
+  const exchange=1-Math.abs(a.state-b.state);
+  const score=.42*opposite+.33*resonance+.25*exchange+rand(-noise,noise);
+  const cutoff=old?threshold*(1+(1-persist)*.35):threshold;
+  if(score>=cutoff)next.add(key(i,j));
+ }
+ bonds=next;
+ particles.forEach(p=>{p.phase=(p.phase+rand(-.14,.14)+Math.sin(p.state*Math.PI)*.025)%(Math.PI*2);p.state=Math.max(0,Math.min(1,p.state+rand(-.025,.025)))});
+ stepNo++;update();
+}
+function components(){
+ const adj=particles.map(()=>[]);
+ for(const k of bonds){const [i,j]=k.split(',').map(Number);adj[i].push(j);adj[j].push(i)}
+ const seen=new Set(),sizes=[];
+ for(let i=0;i<particles.length;i++)if(!seen.has(i)){let stack=[i],size=0;seen.add(i);while(stack.length){let v=stack.pop();size++;for(let w of adj[v])if(!seen.has(w)){seen.add(w);stack.push(w)}}sizes.push(size)}
+ return sizes.sort((a,b)=>b-a);
+}
+function snapshot(){return {step:stepNo,particle_count:particles.length,bond_count:bonds.size,cluster_sizes:components(),parameters:{threshold:+$('threshold').value,noise:+$('noise').value,persistence:+$('persist').value}}}
+function update(){
+ ctx.clearRect(0,0,canvas.width,canvas.height);
+ for(const k of bonds){const [i,j]=k.split(',').map(Number),a=particles[i],b=particles[j];ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.strokeStyle='rgba(104,185,255,.30)';ctx.lineWidth=1.5;ctx.stroke()}
+ particles.forEach(p=>{ctx.beginPath();ctx.arc(p.x,p.y,5+2*p.state,0,Math.PI*2);ctx.fillStyle=`hsl(${190+p.phase*25},80%,${55+p.state*15}%)`;ctx.fill();});
+ const s=snapshot();$('stats').textContent=`Step: ${s.step} · Particles: ${s.particle_count} · Bonds: ${s.bond_count} · Clusters: ${s.cluster_sizes.length}`;
+ $('snapshot').textContent=JSON.stringify(s,null,2);
+}
+function log(msg){const d=document.createElement('div');d.textContent=msg;$('log').append(d);$('log').scrollTop=$('log').scrollHeight}
+$('step').onclick=()=>{for(let i=0;i<20;i++)evolve();log('Advanced 20 steps. Current clusters: '+components().join(', '))};
+$('reset').onclick=init;
+$('export').onclick=()=>{const blob=new Blob([JSON.stringify({snapshot:snapshot(),particles,bonds:[...bonds]},null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='particle-experiment.json';a.click();URL.revokeObjectURL(a.href)};
+$('n').oninput=()=>{$('nval').textContent=$('n').value;init()};
+[['threshold','tval'],['noise','noiseval'],['persist','persistval']].forEach(([a,b])=>$(a).oninput=()=>{$(b).textContent=$(a).value;update()});
+$('ask').onclick=async()=>{
+ const q=$('question').value.trim();if(!q)return;
+ log('You: '+q);$('question').value='';
+ try{const r=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:q,snapshot:snapshot()})});const d=await r.json();log('Research assistant: '+d.reply)}
+ catch(e){log('Research helper: The online AI server is not connected yet. Current experiment: '+JSON.stringify(snapshot())+'. You can still run experiments and export the data.')}
+};
+$('question').addEventListener('keydown',e=>{if(e.key==='Enter')$('ask').click()});
+init();log('Lab ready. Run an experiment, then ask a question about the observed clusters.');
+</script></body></html>
